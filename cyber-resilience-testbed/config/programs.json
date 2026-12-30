@@ -1,0 +1,5 @@
+{
+  "plc1": {"name": "intake",       "version": "1.4", "low_sp": 40.0, "high_sp": 60.0, "max_temp": 80.0},
+  "plc2": {"name": "treatment",    "version": "2.0", "low_sp": 45.0, "high_sp": 65.0, "max_temp": 80.0},
+  "plc3": {"name": "distribution", "version": "1.1", "low_sp": 35.0, "high_sp": 70.0, "max_temp": 75.0}
+}

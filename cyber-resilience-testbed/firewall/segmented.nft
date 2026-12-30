@@ -1,0 +1,49 @@
+# Zone-to-zone policy: deny by default, allow only the flows the plant needs.
+destroy table inet plant
+table inet plant {
+  set denied {            # remembers who was refused, so the monitor can raise an alert
+    type ipv4_addr . ipv4_addr . inet_service
+    flags dynamic,timeout
+    timeout 60s
+    size 4096
+  }
+
+  chain input {           # the firewall offers no services of its own
+    type filter hook input priority 0; policy drop;
+    iif lo accept
+    ct state established,related accept
+    tcp flags syn update @denied { ip saddr . ip daddr . tcp dport }
+  }
+
+  chain forward {
+    type filter hook forward priority 0; policy drop;
+
+    # A packet must arrive from the zone its source address belongs to.
+    fib saddr . iif oif missing counter drop
+
+    # The monitor may only READ from PLCs. Byte 8 of a Modbus/TCP message is the
+    # function code: 1-4 are reads, 43 is device identification. Writes are reset.
+    ip saddr 10.10.20.10 tcp dport 502 @ih,56,8 != { 1, 2, 3, 4, 43 } counter jump refuse
+
+    ct state established,related accept
+    ct state invalid drop
+
+    # operations -> control : poll PLCs, and sweep the zone for new devices
+    ip saddr 10.10.20.10 ip daddr 10.10.10.0/24 tcp dport 502 counter accept
+    # operations -> dmz : publish the status copy
+    ip saddr 10.10.20.10 ip daddr 10.10.30.10 tcp dport 8080 counter accept
+    # enterprise -> dmz : read the status copy (this is as far as the office gets)
+    ip saddr 10.10.40.0/24 ip daddr 10.10.30.10 tcp dport 8080 counter accept
+    # recovery -> control, operations : pull backups, push restores
+    ip saddr 10.10.50.10 ip daddr { 10.10.10.11, 10.10.10.12, 10.10.10.13 } tcp dport 9100 counter accept
+    ip saddr 10.10.50.10 ip daddr 10.10.20.10 tcp dport 8000 counter accept
+
+    counter jump refuse
+  }
+
+  chain refuse {
+    update @denied { ip saddr . ip daddr . tcp dport }
+    meta l4proto tcp reject with tcp reset
+    drop
+  }
+}

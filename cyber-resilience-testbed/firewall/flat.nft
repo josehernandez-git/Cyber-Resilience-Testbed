@@ -1,0 +1,10 @@
+# The "before" picture: every zone can reach every other zone.
+destroy table inet plant
+table inet plant {
+  set denied {
+    type ipv4_addr . ipv4_addr . inet_service
+    flags dynamic,timeout
+    timeout 60s
+  }
+  chain forward { type filter hook forward priority 0; policy accept; }
+}

@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Industrial cyber resilience testbed</title>
+<style>
+:root{color-scheme:light;--page:#f6f6f4;--surface:#fff;--ink:#191919;--ink2:#666;--line:#e3e3e0;--band:#efefef;--series:#257de0;--good:#008a17;--bad:#c62f30}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--page:#111;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--line:#333;--band:#2b2b2b;--series:#338ced;--good:#0aac23;--bad:#eb6263}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{max-width:1080px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:26px;line-height:1.2;margin:0 0 4px}
+h2{font-size:17px;margin:36px 0 4px}
+p{margin:0 0 12px;color:var(--ink2);max-width:75ch}
+.row{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-top:16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px 16px;min-width:0}
+.card b{display:block;font-size:26px;font-weight:600;line-height:1.2}
+.card span,.small{color:var(--ink2);font-size:13px}
+.charts{grid-template-columns:repeat(auto-fit,minmax(290px,1fr))}
+svg{display:block;width:100%;height:auto;overflow:visible}
+svg text{fill:var(--ink2);font-size:11px}
+#zones{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+.zone h3{font-size:14px;margin:0 0 6px}.zone ul{margin:0;padding:0;list-style:none}
+.zone li{border-top:1px solid var(--line);padding:6px 0;font-size:13px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px;background:var(--surface)}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td.wrap{white-space:normal;min-width:220px}
+th{color:var(--ink2);font-weight:500}
+.ok{color:var(--good)}.no{color:var(--bad)}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--surface);padding:5px 8px;border-radius:5px;font-size:12px;display:none;z-index:9}
+summary{cursor:pointer;color:var(--ink2);font-size:13px;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1>Industrial cyber resilience testbed</h1>
+<p id="sub"></p>
+<div class="row" id="tiles"></div>
+
+<h2>Tank levels</h2>
+<p>Each PLC switches its pump on at the lower setpoint and off at the upper one. The shaded band is the approved range.</p>
+<div class="row charts" id="levels"></div>
+
+<h2>Network zones and approved flows</h2>
+<p>Every arrow is an allowed flow. The firewall refuses everything else and reports it.</p>
+<div class="row" id="zones"></div>
+
+<section id="res" hidden>
+<h2>Early warning of slow wear</h2>
+<p>A simulated bearing starts to wear at 0 seconds. The statistical drift rule raises an alert long before vibration reaches the fixed alarm limit.</p>
+<div class="card" id="wear"></div>
+<h2>How long each fault took to detect</h2>
+<p>One dot per injected fault, from the last experiment run.</p>
+<div class="card" id="dots"></div>
+</section>
+
+<h2>Asset inventory</h2>
+<p>Found on the network and compared with the approved list.</p>
+<div class="scroll"><table id="inv"></table></div>
+
+<h2>Recent alerts</h2>
+<div class="scroll"><table id="alerts"></table></div>
+</main>
+<div id="tip"></div>
+<script>
+const D=__DATA__,$=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg';
+const el=(t,txt,cls)=>{const e=document.createElement(t);if(txt!=null)e.textContent=txt;if(cls)e.className=cls;return e};
+const sv=(p,t,a)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);p.append(e);return e};
+const css=v=>`var(--${v})`,clock=t=>new Date(t*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'});
+const label=s=>{s=s.replaceAll('_',' ');return s[0].toUpperCase()+s.slice(1)};
+const tip=(e,t)=>{const x=$('tip');x.textContent=t;x.style.display=t?'block':'none';if(t){x.style.left=Math.min(e.clientX+12,innerWidth-x.offsetWidth-8)+'px';x.style.top=e.clientY+14+'px'}};
+const S=D.status,open=S.alerts.filter(a=>!a.closed),plcs=Object.entries(S.plcs).sort();
+$('sub').textContent=`Simulated water plant, synthetic data. Snapshot taken ${new Date(S.time*1000).toLocaleString()}.`;
+const tile=(v,t)=>{const c=el('div',null,'card');c.append(el('b',v),el('span',t));$('tiles').append(c)};
+tile(`${plcs.filter(p=>p[1].reading).length} of ${plcs.length}`,'PLCs answering');
+tile(open.length,'open alerts');
+tile(S.inventory.filter(d=>!d.approved&&S.time-d.last_seen<30).length,'unapproved devices present');
+if(D.results){const f=D.results.segmentation;tile(`${f.flat.unneeded_reachable} → ${f.segmented.unneeded_reachable}`,'unneeded network paths open, before and after segmentation')}
+
+for(const [name,p] of plcs){
+  const rows=D.history.filter(r=>r[1]===name),c=el('div',null,'card'),a=D.assets.find(x=>x.id===name),g=D.programs[name];
+  c.append(el('strong',`${name}: ${p.reading?p.reading.level.toFixed(1)+'%':'offline'}`),el('div',a.role,'small'));
+  $('levels').append(c);if(rows.length<2)continue;
+  const W=320,H=150,L=30,B=20,t0=rows[0][0],t1=rows.at(-1)[0],x=t=>L+(t-t0)/(t1-t0)*(W-L-6),y=v=>6+(100-v)/100*(H-B-6);
+  const s=sv(c,'svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':`${name} tank level over time`});
+  sv(s,'rect',{x:L,width:W-L-6,y:y(g.high_sp),height:y(g.low_sp)-y(g.high_sp),fill:css('band')});
+  for(const v of [0,50,100]){sv(s,'line',{x1:L,x2:W-6,y1:y(v),y2:y(v),stroke:css('line')});sv(s,'text',{x:L-5,y:y(v)+4,'text-anchor':'end'}).textContent=v+'%'}
+  sv(s,'text',{x:L,y:H-4}).textContent=clock(t0);sv(s,'text',{x:W-6,y:H-4,'text-anchor':'end'}).textContent=clock(t1);
+  let d='',last=0;for(const r of rows){d+=(r[0]-last>5?'M':'L')+x(r[0]).toFixed(1)+' '+y(r[2]).toFixed(1);last=r[0]}
+  sv(s,'path',{d,fill:'none',stroke:css('series'),'stroke-width':2,'stroke-linejoin':'round'});
+  const cur=sv(s,'line',{y1:6,y2:H-B,stroke:css('ink2'),visibility:'hidden'}),hit=sv(s,'rect',{x:L,y:0,width:W-L-6,height:H,fill:'transparent'});
+  hit.addEventListener('pointermove',e=>{const b=hit.getBoundingClientRect(),t=t0+(e.clientX-b.left)/b.width*(t1-t0);
+    const r=rows.reduce((m,q)=>Math.abs(q[0]-t)<Math.abs(m[0]-t)?q:m);cur.setAttribute('x1',x(r[0]));cur.setAttribute('x2',x(r[0]));cur.setAttribute('visibility','visible');
+    tip(e,`${clock(r[0])}  level ${r[2].toFixed(1)}%  motor ${r[3].toFixed(1)} °C`)});
+  hit.addEventListener('pointerleave',()=>{tip();cur.setAttribute('visibility','hidden')});
+  const det=el('details'),tb=el('table');det.append(el('summary','Show as table (one reading per minute)'),tb);
+  const h=el('tr');h.append(el('th','Time'),el('th','Level'),el('th','Motor temp'));tb.append(h);
+  let m=0;for(const r of rows)if(r[0]-m>=60){m=r[0];const q=el('tr');q.append(el('td',clock(r[0])),el('td',r[2].toFixed(1)+'%'),el('td',r[3].toFixed(1)+' °C'));tb.append(q)}
+  c.append(det);
+}
+
+const flows={enterprise:['→ DMZ: read the status page'],dmz:['No outgoing flows allowed'],operations:['→ Control: read PLCs (writes refused)','→ DMZ: publish status'],control:['No outgoing flows allowed'],recovery:['→ Control: back up and restore programs','→ Operations: back up and restore history']};
+const names={enterprise:'Enterprise',dmz:'DMZ',operations:'Operations',control:'Control',recovery:'Recovery'};
+for(const z in flows){const c=el('div',null,'card zone'),u=el('ul');c.append(el('h3',names[z]));
+  for(const a of D.assets.filter(a=>a.zone===z))u.append(el('li',`${a.id} · ${a.ip}`));
+  for(const f of flows[z])u.append(el('li',f,'small'));c.append(u);$('zones').append(c)}
+
+if(D.results){$('res').hidden=false;
+  const E=D.results.early_warning.find(e=>e.trace),pts=E.trace;
+  {const W=900,H=230,L=60,B=24,x0=pts[0][0],x1=pts.at(-1)[0],x=t=>L+(t-x0)/(x1-x0)*(W-L-20),y=v=>8+(5-v)/5*(H-B-8);
+  const s=sv($('wear'),'svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':'Vibration during simulated wear, with the time each alarm was raised'});
+  for(const v of [0,1,2,3,4,5]){sv(s,'line',{x1:L,x2:W-20,y1:y(v),y2:y(v),stroke:css('line')});sv(s,'text',{x:L-8,y:y(v)+4,'text-anchor':'end'}).textContent=v+(v===5?' mm/s':'')}
+  for(let t=Math.ceil(x0/10)*10;t<=x1;t+=10)sv(s,'text',{x:x(t),y:H-6,'text-anchor':'middle'}).textContent=t+' s';
+  sv(s,'line',{x1:L,x2:W-20,y1:y(4),y2:y(4),stroke:css('ink2'),'stroke-dasharray':'5 4'});sv(s,'text',{x:L+6,y:y(4)-6}).textContent='Fixed alarm limit';
+  sv(s,'path',{d:'M'+pts.map(p=>x(p[0]).toFixed(1)+' '+y(p[1]).toFixed(1)).join('L'),fill:'none',stroke:css('series'),'stroke-width':2,'stroke-linejoin':'round'});
+  for(const [t,n,end] of [[E.drift_rule,'Drift rule alerts',0],[E.fixed_limit,'Fixed limit alerts',1]]){sv(s,'line',{x1:x(t),x2:x(t),y1:y(5),y2:y(0),stroke:css('ink'),'stroke-width':1.5});
+    sv(s,'text',{x:x(t)+(end?-6:6),y:y(.45),'text-anchor':end?'end':'start',style:'fill:var(--ink);font-size:12px'}).textContent=`${n} at ${t.toFixed(1)} s`}
+  const hit=sv(s,'rect',{x:L,y:0,width:W-L-20,height:H,fill:'transparent'});
+  hit.addEventListener('pointermove',e=>{const b=hit.getBoundingClientRect(),t=x0+(e.clientX-b.left)/b.width*(x1-x0),r=pts.reduce((m,q)=>Math.abs(q[0]-t)<Math.abs(m[0]-t)?q:m);tip(e,`${r[0]} s: ${r[1]} mm/s`)});
+  hit.addEventListener('pointerleave',()=>tip())}
+  const F=D.results.faults,kinds=[...new Set(F.map(f=>f.fault))].sort(),W=900,L=130,rh=34,H=kinds.length*rh+26,max=Math.ceil(Math.max(...F.map(f=>f.latency||0))),x=v=>L+v/max*(W-L-90);
+  const s=sv($('dots'),'svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':'Detection time by fault type'});
+  for(let v=0;v<=max;v++){sv(s,'line',{x1:x(v),x2:x(v),y1:0,y2:H-22,stroke:css('line')});sv(s,'text',{x:x(v),y:H-6,'text-anchor':'middle'}).textContent=v+' s'}
+  kinds.forEach((k,i)=>{const cy=i*rh+rh/2,v=F.filter(f=>f.fault===k),got=v.filter(f=>f.latency!=null);
+    sv(s,'text',{x:L-10,y:cy+4,'text-anchor':'end'}).textContent=label(k);
+    sv(s,'text',{x:W-4,y:cy+4,'text-anchor':'end'}).textContent=`${got.length} of ${v.length}`;
+    for(const f of got){const c=sv(s,'circle',{cx:x(f.latency),cy,r:5,fill:css('series'),stroke:css('surface'),'stroke-width':2});
+      c.addEventListener('pointermove',e=>tip(e,`${label(k)} on ${f.plc}: ${f.latency} s`));c.addEventListener('pointerleave',()=>tip())}});
+  sv(s,'text',{x:W-4,y:H-6,'text-anchor':'end'}).textContent='detected'}
+
+const table=(id,heads,rows)=>{const h=el('tr');heads.forEach(t=>h.append(el('th',t)));$(id).append(h);rows.forEach(r=>{const q=el('tr');r.forEach(c=>q.append(c instanceof Node?c:el('td',c??'–')));$(id).append(q)})};
+for(const a of D.assets)if(a.type!=='Firewall'&&!S.inventory.some(d=>d.ip===a.ip))S.inventory.push({ip:a.ip,approved:true,quiet:true});
+table('inv',['Address','Asset','Role','Hardware address','Vendor and model','Firmware','Status'],S.inventory.sort((a,b)=>a.ip.localeCompare(b.ip,undefined,{numeric:true})).map(d=>{const a=D.assets.find(a=>a.ip===d.ip);
+  return [d.ip,a?.id,a?.role,d.mac,d.vendor&&`${d.vendor} ${d.product}`,d.revision,el('td',d.quiet?'○ Approved, not seen yet':d.approved?'✓ Approved':'✕ Not approved',d.quiet?'':d.approved?'ok':'no')]}));
+table('alerts',['Opened','Asset','Alert','Detail','State'],S.alerts.slice(-15).reverse().map(a=>[clock(a.opened),a.asset,label(a.rule),el('td',a.detail,'wrap'),el('td',a.closed?`✓ Cleared after ${Math.round(a.closed-a.opened)} s`:'✕ Open',a.closed?'ok':'no')]));
+if(!S.alerts.length)$('alerts').append(el('caption','No alerts recorded.'));
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "zones": {
+    "control": "10.10.10.", "operations": "10.10.20.", "dmz": "10.10.30.",
+    "enterprise": "10.10.40.", "recovery": "10.10.50."
+  },
+  "assets": [
+    {"id": "plc1", "ip": "10.10.10.11", "zone": "control", "type": "PLC", "role": "Raw water intake tank and pump", "criticality": "high", "protocols": ["Modbus/TCP 502", "engineering 9100"], "vendor": "SimWorks", "product": "SW-100", "revision": "2.1.0"},
+    {"id": "plc2", "ip": "10.10.10.12", "zone": "control", "type": "PLC", "role": "Treatment basin and transfer pump", "criticality": "high", "protocols": ["Modbus/TCP 502", "engineering 9100"], "vendor": "SimWorks", "product": "SW-100", "revision": "2.1.0"},
+    {"id": "plc3", "ip": "10.10.10.13", "zone": "control", "type": "PLC", "role": "Clean water storage and distribution pump", "criticality": "high", "protocols": ["Modbus/TCP 502", "engineering 9100"], "vendor": "SimWorks", "product": "SW-200", "revision": "3.0.2"},
+    {"id": "monitor", "ip": "10.10.20.10", "zone": "operations", "type": "Server", "role": "Health monitor, asset inventory and historian", "criticality": "medium", "protocols": ["HTTP 8000"]},
+    {"id": "report", "ip": "10.10.30.10", "zone": "dmz", "type": "Server", "role": "Read-only status copy for the business", "criticality": "low", "protocols": ["HTTP 8080"]},
+    {"id": "workstation", "ip": "10.10.40.10", "zone": "enterprise", "type": "Workstation", "role": "Office computer", "criticality": "low", "protocols": []},
+    {"id": "backup", "ip": "10.10.50.10", "zone": "recovery", "type": "Server", "role": "Backup vault and restore tool", "criticality": "high", "protocols": []},
+    {"id": "firewall", "ip": "10.10.10.254", "zone": "all", "type": "Firewall", "role": "Only path between zones", "criticality": "high", "protocols": []}
+  ]
+}

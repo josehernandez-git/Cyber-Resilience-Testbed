@@ -1,0 +1,98 @@
+name: ot-testbed
+
+x-node: &node
+  image: ot-testbed:local
+  init: true
+  cap_drop: [ALL]
+  cap_add: [NET_ADMIN, SETPCAP]   # only for the entrypoint's route change; dropped before the service starts
+  env_file: .env
+  stop_grace_period: 1s
+
+x-plc: &plc
+  <<: *node
+  depends_on: {firewall: {condition: service_healthy}}
+  command: [python3, plc.py]
+
+services:
+  # ---- the only device attached to more than one zone ----
+  firewall:
+    <<: *node
+    build: .
+    cap_add: [NET_ADMIN]
+    sysctls: {net.ipv4.ip_forward: 1}
+    command: [python3, fw_agent.py]
+    healthcheck:            # nothing else starts until the policy is in force
+      test: [CMD, nft, list, table, inet, plant]
+      interval: 1s
+      retries: 20
+    networks:
+      control:    {ipv4_address: 10.10.10.254}
+      operations: {ipv4_address: 10.10.20.254}
+      dmz:        {ipv4_address: 10.10.30.254}
+      enterprise: {ipv4_address: 10.10.40.254}
+      recovery:   {ipv4_address: 10.10.50.254}
+
+  # ---- control zone: simulated water-plant PLCs ----
+  plc1:
+    <<: *plc
+    environment: {PLC: plc1, GATEWAY: 10.10.10.254}
+    volumes: [plc1-data:/data]
+    networks: {control: {ipv4_address: 10.10.10.11}}
+  plc2:
+    <<: *plc
+    environment: {PLC: plc2, GATEWAY: 10.10.10.254}
+    volumes: [plc2-data:/data]
+    networks: {control: {ipv4_address: 10.10.10.12}}
+  plc3:
+    <<: *plc
+    environment: {PLC: plc3, GATEWAY: 10.10.10.254}
+    volumes: [plc3-data:/data]
+    networks: {control: {ipv4_address: 10.10.10.13}}
+
+  # ---- operations zone: health monitor, asset inventory, historian ----
+  monitor:
+    <<: *node
+    depends_on: {firewall: {condition: service_healthy}}
+    command: [python3, monitor.py]
+    environment: {GATEWAY: 10.10.20.254}
+    volumes: [historian-data:/data]
+    networks: {operations: {ipv4_address: 10.10.20.10}}
+
+  # ---- DMZ: read-only copy of plant status for the business ----
+  report:
+    <<: *node
+    depends_on: {firewall: {condition: service_healthy}}
+    command: [python3, report.py]
+    environment: {GATEWAY: 10.10.30.254}
+    networks: {dmz: {ipv4_address: 10.10.30.10}}
+
+  # ---- enterprise zone: an ordinary office computer ----
+  workstation:
+    <<: *node
+    depends_on: {firewall: {condition: service_healthy}}
+    command: [sleep, infinity]
+    environment: {GATEWAY: 10.10.40.254}
+    networks: {enterprise: {ipv4_address: 10.10.40.10}}
+
+  # ---- recovery zone: backup vault; nothing may open a connection into it ----
+  backup:
+    <<: *node
+    depends_on: [plc1, plc2, plc3, monitor]
+    command: [python3, backup.py, serve]
+    environment: {GATEWAY: 10.10.50.254}
+    volumes: [vault:/vault]
+    networks: {recovery: {ipv4_address: 10.10.50.10}}
+
+networks:   # internal: true removes any path to the host's network or the internet
+  control:    {internal: true, ipam: {config: [{subnet: 10.10.10.0/24}]}}
+  operations: {internal: true, ipam: {config: [{subnet: 10.10.20.0/24}]}}
+  dmz:        {internal: true, ipam: {config: [{subnet: 10.10.30.0/24}]}}
+  enterprise: {internal: true, ipam: {config: [{subnet: 10.10.40.0/24}]}}
+  recovery:   {internal: true, ipam: {config: [{subnet: 10.10.50.0/24}]}}
+
+volumes:
+  plc1-data:
+  plc2-data:
+  plc3-data:
+  historian-data:
+  vault:

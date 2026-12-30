@@ -1,0 +1,38 @@
+{
+ "plc1": {
+  "pump_off": {
+   "mean": 1.4902,
+   "sd": 0.0311,
+   "readings": 117
+  },
+  "pump_on": {
+   "mean": 2.0877,
+   "sd": 0.0271,
+   "readings": 83
+  }
+ },
+ "plc2": {
+  "pump_off": {
+   "mean": 1.4902,
+   "sd": 0.0287,
+   "readings": 120
+  },
+  "pump_on": {
+   "mean": 2.0942,
+   "sd": 0.0275,
+   "readings": 81
+  }
+ },
+ "plc3": {
+  "pump_off": {
+   "mean": 1.4957,
+   "sd": 0.031,
+   "readings": 118
+  },
+  "pump_on": {
+   "mean": 2.0935,
+   "sd": 0.0283,
+   "readings": 82
+  }
+ }
+}
